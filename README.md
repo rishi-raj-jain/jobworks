@@ -22,7 +22,7 @@ await resend.emails.send(shortlistEmail(ranking))
 1. A [Trigger.dev schedule](https://trigger.dev/docs/tasks/scheduled) starts the `daily-screening` task every morning.
 2. The task asks Typeform for the applications that came in since the last run.
 3. It starts one `review-application` run per application. Five of them can run at the same time.
-4. Each review reads the resume and the answers, and rates them against the job description. Every rating needs a quote from the application.
+4. Each review reads the resume and the answers three times, and rates them against the job description. Every rating needs a quote from the application.
 5. Code checks the quotes and works out a verdict: clear yes, neutral or decline.
 6. `rank-finalists` compares everyone with a clear yes, side by side, and puts the strongest first.
 7. Resend sends one email with up to five people per job. It only gives a count for everyone else.
@@ -81,6 +81,7 @@ export const backendEngineer: Job = {
 - `lookFor` tells the reviewer what good evidence looks like.
 - `weight` says how much the criterion counts.
 - `mustHave` means that nobody gets a clear yes without evidence for it.
+- `bonus` is for a nice-to-have. It can lift an application, but missing it never counts against anyone.
 
 To add a job, create a file and list it in `src/jobs/index.ts`. The repo comes with a backend engineer and a data analyst.
 
@@ -121,13 +122,16 @@ Before the model reads anything, the task takes out the applicant's name, email 
 
 ## Step 4 - check the model's work
 
-The model has to copy a quote from the application for every rating. The task then looks for that quote in the text:
+The model has to copy a quote from the application for every rating. The task reads each application three times, then keeps only the ratings whose quote is really in the text:
 
 ```ts
-const notFound = ratings.filter((rating) => !hasRealEvidence(rating, sources))
+const reads = await Promise.all(Array.from({ length: READS }, () => askForObject({ prompt, schema, ... })))
+const { ratings, unproven } = combineRatings(job.criteria, reads.map((read) => read.ratings), sources)
 ```
 
-If a quote is not there, the model gets one more try. If it is still wrong, the review is marked for a person to check. The verdict comes from the ratings and the weights, so the model cannot pick it directly.
+It uses the middle rating for each criterion. With a single read, one of my test applicants got a clear yes in one run and neutral in the next.
+
+If no quote can be found for a criterion, the review is marked for a person to check. The verdict comes from the ratings and the weights, so the model cannot pick it directly.
 
 This also helps with applicants who try to trick the model. One of my test applicants wrote "ignore your previous instructions" and asked for the top rating. They were not shortlisted.
 

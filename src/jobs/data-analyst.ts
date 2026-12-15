@@ -38,6 +38,6 @@ Nice to have
     },
     { id: 'dashboards', name: 'Dashboards people use', lookFor: 'Built and maintained dashboards in a named tool, and says who used them.', weight: 2 },
     { id: 'data_quality', name: 'Checks the data', lookFor: 'Found or prevented mistakes in data, and fixed the cause.', weight: 1 },
-    { id: 'python', name: 'Python for analysis', lookFor: 'Used Python for real analysis or automation.', weight: 1 },
+    { id: 'python', name: 'Python for analysis', lookFor: 'Used Python for real analysis or automation.', weight: 1, bonus: true },
   ],
 }

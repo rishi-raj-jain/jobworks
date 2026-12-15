@@ -44,9 +44,27 @@ export function hasRealEvidence(rating: Rating, sources: Source[]) {
   return rating.rating === 0 || findQuote(rating.evidence, sources) !== undefined
 }
 
-/** How well the ratings cover the criteria, from 0 to 1, with the weights applied. */
+/**
+ * The middle rating for each criterion, from several separate reads of the same
+ * application. One read that is too kind or too strict does not change the result.
+ * Ratings without a real quote are left out. If none are left, the rating is 0
+ * and the criterion is listed in `unproven`.
+ */
+export function combineRatings(criteria: Criterion[], reads: Rating[][], sources: Source[]) {
+  const unproven: string[] = []
+  const ratings = criteria.map((criterion): Rating => {
+    const usable = reads.flatMap((read) => read.filter((rating) => rating.criterionId === criterion.id && hasRealEvidence(rating, sources))).sort((a, b) => a.rating - b.rating)
+    const middle = usable[Math.floor(usable.length / 2)]
+    if (middle) return middle
+    unproven.push(criterion.name)
+    return { criterionId: criterion.id, rating: 0, evidence: '', reason: 'No quote from the application backs this up.' }
+  })
+  return { ratings, unproven }
+}
+
+/** How well the ratings cover the criteria, with the weights applied. 1 is a full match, and a bonus can push it higher. */
 export function matchLevel(criteria: Criterion[], ratings: Rating[]) {
-  const total = criteria.reduce((sum, criterion) => sum + criterion.weight, 0)
+  const total = criteria.reduce((sum, criterion) => sum + (criterion.bonus ? 0 : criterion.weight), 0)
   const earned = criteria.reduce((sum, criterion) => {
     const rating = ratings.find((item) => item.criterionId === criterion.id)?.rating ?? 0
     return sum + (criterion.weight * rating) / MAX_RATING

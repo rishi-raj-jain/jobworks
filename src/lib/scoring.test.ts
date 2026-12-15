@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Criterion } from '../jobs'
-import { answersForReview, certificateStatus, findQuote, hasRealEvidence, matchLevel, verdictFor, type Rating } from './scoring'
+import { answersForReview, certificateStatus, combineRatings, findQuote, hasRealEvidence, matchLevel, verdictFor, type Rating } from './scoring'
 import type { AnsweredQuestion } from './typeform'
 
 const criteria: Criterion[] = [
@@ -59,4 +59,20 @@ test('a certificate is active until the end of its last month', () => {
   assert.equal(certificateStatus('2026-11', today), 'expired')
   assert.equal(certificateStatus(null, today), 'no_date')
   assert.equal(certificateStatus('soon', today), 'no_date')
+})
+
+test('a missing nice-to-have never counts against anyone', () => {
+  const withBonus: Criterion[] = [...criteria, { id: 'c', name: 'C', lookFor: '', weight: 2, bonus: true }]
+  const ratings = [rate('a', 3), rate('b', 3)]
+  assert.equal(matchLevel(withBonus, [...ratings, rate('c', 0)]), matchLevel(criteria, ratings))
+  assert.ok(matchLevel(withBonus, [...ratings, rate('c', 4)]) > matchLevel(criteria, ratings))
+})
+
+test('uses the middle rating, and only ratings with a real quote', () => {
+  const sources = [{ label: 'Resume', text: 'Ran the billing service' }]
+  const real = 'ran the billing service'
+  const { ratings, unproven } = combineRatings(criteria, [[rate('a', 4, real), rate('b', 4, 'made up')], [rate('a', 2, real), rate('b', 3, 'made up')], [rate('a', 3, real)]], sources)
+  assert.equal(ratings[0]!.rating, 3)
+  assert.equal(ratings[1]!.rating, 0)
+  assert.deepEqual(unproven, ['B'])
 })

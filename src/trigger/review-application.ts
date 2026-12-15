@@ -3,11 +3,14 @@ import { z } from 'zod'
 import { jobs } from '../jobs'
 import { askForObject } from '../lib/model'
 import { hideIdentity, readResume } from '../lib/resume'
-import { certificateStatus, findQuote, hasRealEvidence, matchLevel, MAX_RATING, RESUME_LABEL, verdictFor, type Rating, type Source, type Verdict } from '../lib/scoring'
+import { certificateStatus, combineRatings, findQuote, matchLevel, MAX_RATING, RESUME_LABEL, verdictFor, type Rating, type Source, type Verdict } from '../lib/scoring'
 import type { AnsweredQuestion } from '../lib/typeform'
 
 /** Reviews run side by side, but not so many that Typeform or the AI gateway pushes back. */
 export const reviewQueue = queue({ name: 'application-reviews', concurrencyLimit: 5 })
+
+/** How many times each application is read. Use an odd number, so there is a middle rating. */
+const READS = 3
 
 export type ReviewInput = { applicationId: string; jobId: string; name?: string; answers: AnsweredQuestion[]; resumeUrl?: string }
 
@@ -17,7 +20,7 @@ export type Review = {
   applicationId: string
   jobId: string
   verdict: Verdict
-  /** From 0 to 1. Only used to put people in order if the side-by-side comparison fails. */
+  /** How well they match the job. Only used to put people in order if the side-by-side comparison fails. */
   match: number
   headline: string
   summary: string
@@ -100,49 +103,39 @@ export const reviewApplication = task({
       `The application, as JSON:\n${JSON.stringify(sources, null, 2)}`,
     ].join('\n\n')
 
-    const check = (ratings: Rating[]) => ({
-      missing: job.criteria.filter((criterion) => !ratings.some((rating) => rating.criterionId === criterion.id)),
-      notFound: ratings.filter((rating) => !hasRealEvidence(rating, sources)),
-    })
-
+    // Read the application several times and use the middle rating, so that the verdict is steady.
     metadata.set('step', 'Comparing with the job description')
-    let review = await askForObject({ system: SYSTEM, prompt: basePrompt, schema: ReviewSchema, functionId: 'review-application' })
-    let problems = check(review.ratings)
+    const reads = await Promise.all(Array.from({ length: READS }, () => askForObject({ system: SYSTEM, prompt: basePrompt, schema: ReviewSchema, functionId: 'review-application' })))
 
-    // Check the model's work in code. If a quote is not in the application, ask once more.
-    if (problems.missing.length || problems.notFound.length) {
-      metadata.set('step', 'Checking the quotes again')
-      logger.warn('Asking again because of missing ratings or quotes', { missing: problems.missing.map((item) => item.id), notFound: problems.notFound.map((item) => item.criterionId) })
-      const feedback = [
-        ...problems.missing.map((criterion) => `You did not rate "${criterion.id}".`),
-        ...problems.notFound.map((rating) => `This quote for "${rating.criterionId}" is not in the application: ${JSON.stringify(rating.evidence)}`),
-      ].join('\n')
-      review = await askForObject({
-        system: SYSTEM,
-        prompt: `${basePrompt}\n\nYour last review had these problems. Fix them and submit the whole review again:\n${feedback}`,
-        schema: ReviewSchema,
-        functionId: 'review-application-again',
-      })
-      problems = check(review.ratings)
-      if (problems.missing.length) throw new Error(`The review left out: ${problems.missing.map((item) => item.id).join(', ')}`)
-    }
+    // Check the model's work in code. A rating only counts if its quote is in the application.
+    const { ratings, unproven } = combineRatings(
+      job.criteria,
+      reads.map((read) => read.ratings),
+      sources,
+    )
+    if (unproven.length) logger.warn('No read had a real quote for these criteria', { unproven })
 
-    const verdict = verdictFor(job.criteria, review.ratings)
+    // Use the words from the read that is closest to the combined result.
+    const match = matchLevel(job.criteria, ratings)
+    const distance = (read: (typeof reads)[number]) => Math.abs(matchLevel(job.criteria, read.ratings) - match)
+    const review = [...reads].sort((a, b) => distance(a) - distance(b))[0]!
+
+    const verdict = verdictFor(job.criteria, ratings)
     metadata.set('step', 'Done').set('verdict', verdict)
 
     return {
       applicationId: input.applicationId,
       jobId: job.id,
       verdict,
-      match: matchLevel(job.criteria, review.ratings),
+      match,
       headline: review.headline,
       summary: review.summary,
-      ratings: job.criteria.map((criterion) => ({ ...review.ratings.find((item) => item.criterionId === criterion.id)!, name: criterion.name })),
+      ratings: job.criteria.map((criterion) => ({ ...ratings.find((item) => item.criterionId === criterion.id)!, name: criterion.name })),
       // Only keep certificates whose name really is in the application.
       certificates: review.certificates.filter((item) => findQuote(item.name, sources)).map((item) => ({ ...item, status: certificateStatus(item.expires, today) })),
       checks: [
         ...(resume.status === 'unreadable' ? [`${resume.reason} Only the written answers were reviewed.`] : []),
-        ...(problems.notFound.length ? ['A quote in this review could not be found in the application.'] : []),
+        ...(unproven.length ? [`The agent could not back up its rating for: ${unproven.join(', ')}.`] : []),
       ],
       sources,
     }

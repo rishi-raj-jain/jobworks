@@ -47,6 +47,7 @@ Nice to have
       name: 'Cloud, queues and events',
       lookFor: 'Real work with AWS, Kubernetes, queues or event-driven systems. A certificate with no work to back it up is a 1.',
       weight: 1,
+      bonus: true,
     },
     {
       id: 'clear_writing',

@@ -7,6 +7,8 @@ export type Criterion = {
   weight: number
   /** Without evidence for a must-have, an application cannot reach the top group. */
   mustHave?: boolean
+  /** A nice-to-have. It can lift an application, but missing it never counts against anyone. */
+  bonus?: boolean
 }
 
 export type Job = {
