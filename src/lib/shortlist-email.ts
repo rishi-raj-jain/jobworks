@@ -5,6 +5,8 @@ export type JobShortlist = {
   applications: number
   /** Strongest first. */
   shortlisted: ShortlistedPerson[]
+  /** People who were also a clear yes, but did not fit on the list. */
+  alsoClearYes: number
 }
 
 export type ShortlistEmail = {
@@ -53,10 +55,17 @@ function personText(person: ShortlistedPerson, index: number) {
     .join('\n   ')
 }
 
+/** Strong people must not look like they were turned down, so say how many did not fit. */
+function moreText(job: JobShortlist) {
+  if (!job.alsoClearYes) return ''
+  return job.alsoClearYes === 1 ? '1 more person was also a clear yes.' : `${job.alsoClearYes} more people were also a clear yes.`
+}
+
 /** A short digest: who to speak to first, and how many people did not make the list. */
 export function shortlistEmail({ total, jobs, readByHand, responsesUrl }: ShortlistEmail) {
   const shortlisted = jobs.reduce((sum, job) => sum + job.shortlisted.length, 0)
-  const notShortlisted = total - shortlisted - readByHand.length
+  const alsoClearYes = jobs.reduce((sum, job) => sum + job.alsoClearYes, 0)
+  const notShortlisted = total - shortlisted - alsoClearYes - readByHand.length
 
   const subject = shortlisted ? `${count(shortlisted, 'person').replace('persons', 'people')} to interview from ${count(total, 'new application')}` : `Nobody to shortlist from ${count(total, 'new application')}`
   const closing = `Not shortlisted: ${notShortlisted}`
@@ -66,13 +75,13 @@ export function shortlistEmail({ total, jobs, readByHand, responsesUrl }: Shortl
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escape(subject)}</title></head>
 <body style="margin:0;background:#ffffff;color:#1c1917;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:22px">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
-${withApplications.map((job) => `<h2 style="margin:0 0 10px;font-size:18px;line-height:24px">${escape(job.title)}</h2>${job.shortlisted.length ? `<ol style="margin:0 0 24px;padding-left:20px">${job.shortlisted.map(personHtml).join('')}</ol>` : `<p style="margin:0 0 24px">${nobody}</p>`}`).join('\n')}
+${withApplications.map((job) => `<h2 style="margin:0 0 10px;font-size:18px;line-height:24px">${escape(job.title)}</h2>${job.shortlisted.length ? `<ol style="margin:0 0 ${job.alsoClearYes ? 10 : 24}px;padding-left:20px">${job.shortlisted.map(personHtml).join('')}</ol>${job.alsoClearYes ? `<p style="margin:0 0 24px">${moreText(job)}</p>` : ''}` : `<p style="margin:0 0 24px">${nobody}</p>`}`).join('\n')}
 ${readByHand.length ? `<p style="margin:0 0 4px"><strong>Please read these yourself</strong></p><ul style="margin:0 0 24px;padding-left:20px">${readByHand.map((person) => `<li>${escape(person.name)}: ${escape(person.reason)}</li>`).join('')}</ul>` : ''}
 <p style="margin:0;padding-top:16px;border-top:1px solid #e7e5e4;color:${MUTED}">${closing}. <a href="${escape(responsesUrl)}" style="color:${MUTED}">See every application</a></p>
 </div></body></html>`
 
   const text = [
-    ...withApplications.map((job) => `${job.title.toUpperCase()}\n\n${job.shortlisted.length ? job.shortlisted.map(personText).join('\n\n') : nobody}`),
+    ...withApplications.map((job) => `${job.title.toUpperCase()}\n\n${job.shortlisted.length ? [...job.shortlisted.map(personText), moreText(job)].filter(Boolean).join('\n\n') : nobody}`),
     readByHand.length ? `PLEASE READ THESE YOURSELF\n\n${readByHand.map((person) => `- ${person.name}: ${person.reason}`).join('\n')}` : '',
     `${closing}. See every application: ${responsesUrl}`,
   ]

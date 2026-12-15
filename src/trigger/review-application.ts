@@ -1,7 +1,8 @@
-import { AbortTaskRunError, idempotencyKeys, logger, metadata, queue, task } from '@trigger.dev/sdk'
+import { AbortTaskRunError, BatchTriggerError, idempotencyKeys, logger, metadata, queue, task, wait } from '@trigger.dev/sdk'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { jobs } from '../jobs'
+import { chunk } from '../lib/chunk'
 import { askForObject } from '../lib/model'
 import { hideIdentity, readResume } from '../lib/resume'
 import { certificateStatus, combineRatings, findQuote, matchLevel, MAX_RATING, RESUME_LABEL, verdictFor, type Rating, type Source, type Verdict } from '../lib/scoring'
@@ -12,6 +13,12 @@ export const reviewQueue = queue({ name: 'application-reviews', concurrencyLimit
 
 /** How many times each application is read. Use an odd number, so there is a middle rating. */
 const READS = 3
+
+/** Trigger.dev takes up to 1,000 runs in one batch, so a busy day is split into smaller ones. */
+const BATCH_SIZE = 500
+
+/** How many times to wait when Trigger.dev says that batches are coming too fast. */
+const MAX_RATE_LIMIT_WAITS = 10
 
 export type ReviewInput = { applicationId: string; jobId: string; name?: string; answers: AnsweredQuestion[]; resumeUrl?: string }
 
@@ -154,5 +161,32 @@ export async function reviewOptions(review: ReviewInput) {
   return {
     tags: [`application_${review.applicationId}`, `job_${review.jobId}`],
     idempotencyKey: await idempotencyKeys.create(['review', review.applicationId, version], { scope: 'global' }),
+  }
+}
+
+/**
+ * Collect a review for every application, in the same order. Reviews that are
+ * already done come back straight away, and the rest run now.
+ */
+export async function collectReviews(reviews: ReviewInput[]) {
+  const results = []
+  for (const batch of chunk(reviews, BATCH_SIZE)) {
+    const items = await Promise.all(batch.map(async (review) => ({ payload: review, options: await reviewOptions(review) })))
+    results.push(...(await runBatch(items)))
+    metadata.set('reviewed', results.length)
+  }
+  return results
+}
+
+/** Trying a batch again is safe, because each review has its own key and only runs once. */
+async function runBatch(items: { payload: ReviewInput; options: Awaited<ReturnType<typeof reviewOptions>> }[], waits = 0) {
+  try {
+    return (await reviewApplication.batchTriggerAndWait(items)).runs
+  } catch (error) {
+    if (!(error instanceof BatchTriggerError) || !error.isRateLimited || waits >= MAX_RATE_LIMIT_WAITS) throw error
+    const seconds = Math.max(10, Math.ceil((error.retryAfterMs ?? 0) / 1000))
+    logger.warn('Too many reviews at once, so wait and try this batch again', { seconds })
+    await wait.for({ seconds })
+    return runBatch(items, waits + 1)
   }
 }

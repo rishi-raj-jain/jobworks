@@ -7,7 +7,7 @@ import { requireEnv } from '../lib/env'
 import { shortlistEmail } from '../lib/shortlist-email'
 import { listApplications, responsesUrl } from '../lib/typeform'
 import { rankFinalists } from './rank-finalists'
-import { reviewApplication, reviewOptions, type Review } from './review-application'
+import { collectReviews, type Review } from './review-application'
 
 const HOUR = 60 * 60 * 1000
 
@@ -45,11 +45,11 @@ async function screen(from: Date, to: Date, runId: string) {
   // Most reviews already ran when the webhook arrived. They have the same key, so
   // this picks up their results. Anything that was missed or failed is reviewed now.
   metadata.set('step', 'Collecting the reviews')
-  const reviews = reviewable.length ? await reviewApplication.batchTriggerAndWait(await Promise.all(reviewable.map(async ({ review }) => ({ payload: review, options: await reviewOptions(review) })))) : { runs: [] }
+  const reviews = await collectReviews(reviewable.map(({ review }) => review))
 
   const byId = new Map(applications.map((application) => [application.id, application]))
   const finished: Review[] = []
-  reviews.runs.forEach((run, index) => {
+  reviews.forEach((run, index) => {
     const { application } = reviewable[index]!
     if (!run.ok) {
       logger.error('A review failed', { application: application.id, error: String(run.error) })
@@ -64,15 +64,8 @@ async function screen(from: Date, to: Date, runId: string) {
 
   // Compare everyone who is a clear yes with each other, so the very best are first.
   metadata.set('step', 'Comparing the strongest applications')
-  const finalists = new Map(
-    jobs.map((job) => [
-      job.id,
-      finished
-        .filter((review) => review.jobId === job.id && review.verdict === 'clear_yes')
-        .sort((a, b) => b.match - a.match)
-        .slice(0, MAX_FINALISTS),
-    ]),
-  )
+  const clearYes = new Map(jobs.map((job) => [job.id, finished.filter((review) => review.jobId === job.id && review.verdict === 'clear_yes').sort((a, b) => b.match - a.match)]))
+  const finalists = new Map(jobs.map((job) => [job.id, clearYes.get(job.id)!.slice(0, MAX_FINALISTS)]))
   const toRank = jobs.filter((job) => finalists.get(job.id)!.length > 1)
   if (toRank.length) {
     const rankings = await rankFinalists.batchTriggerAndWait(
@@ -90,11 +83,15 @@ async function screen(from: Date, to: Date, runId: string) {
   }
 
   metadata.set('step', 'Sending the shortlist')
-  const shortlists = jobs.map((job) => ({ job, shortlist: finalists.get(job.id)!.slice(0, MAX_SHORTLIST), applications: reviewable.filter((item) => item.review.jobId === job.id).length }))
+  const shortlists = jobs.map((job) => {
+    const shortlist = finalists.get(job.id)!.slice(0, MAX_SHORTLIST)
+    return { job, shortlist, alsoClearYes: clearYes.get(job.id)!.length - shortlist.length, applications: reviewable.filter((item) => item.review.jobId === job.id).length }
+  })
   const email = shortlistEmail({
-    jobs: shortlists.map(({ job, shortlist, applications: total }) => ({
+    jobs: shortlists.map(({ job, shortlist, alsoClearYes, applications: total }) => ({
       title: job.title,
       applications: total,
+      alsoClearYes,
       shortlisted: shortlist.map((review) => {
         const application = byId.get(review.applicationId)!
         return {
@@ -127,7 +124,7 @@ async function screen(from: Date, to: Date, runId: string) {
   return {
     applications: applications.length,
     emailId: data.id,
-    jobs: shortlists.map(({ job, shortlist, applications: total }) => ({ job: job.id, applications: total, shortlist: shortlist.map((review) => review.applicationId) })),
+    jobs: shortlists.map(({ job, shortlist, alsoClearYes, applications: total }) => ({ job: job.id, applications: total, alsoClearYes, shortlist: shortlist.map((review) => review.applicationId) })),
     readByHand: readByHand.length,
     verdicts: finished.map((review) => ({ applicationId: review.applicationId, job: review.jobId, verdict: review.verdict })),
   }

@@ -35,7 +35,7 @@ export const newApplication = webhook({
 4. Code checks the quotes and works out a verdict: clear yes, neutral or decline.
 5. At 9:00 each morning, `daily-screening` collects the reviews. It also reviews any application that the webhook missed.
 6. `rank-finalists` compares everyone with a clear yes, side by side, and puts the strongest first.
-7. Resend sends one email with up to five people per job. It only gives a count for everyone else.
+7. Resend sends one email with up to five people per job. It only gives counts for everyone else.
 
 The agent never contacts or rejects an applicant. A person makes every decision.
 
@@ -155,6 +155,8 @@ In the morning, the parent task calls [`batchTriggerAndWait`](https://trigger.de
 - If the webhook never arrived, the review runs now.
 - If the review failed, Trigger.dev has cleared its key, so it runs again.
 
+On a busy day, the parent sends the reviews in batches of 500, because Trigger.dev takes up to 1,000 runs in one batch. I tested this with 1,200 made-up applications and a fake model. Each one was reviewed once, and a second run reused every finished review.
+
 The list of applications comes from Typeform's Responses API, so a missed webhook cannot hide anyone. `version` is a hash of the job file. When you change a job, people are reviewed again.
 
 This is a run where the webhook had already handled three of nine applications. Those three are marked as cached:
@@ -182,12 +184,13 @@ The task also notes the certificates in a resume and compares their end dates wi
 
 ## Step 6 - put the best people first
 
-Each review is done alone, so several strong people can get the same verdict. `rank-finalists` reads their applications side by side and puts them in order. If that run fails, the list falls back to the order of the ratings, and the email still goes out.
+Each review is done alone, so several strong people can get the same verdict. `rank-finalists` takes up to 12 people per job with the best ratings, reads their applications side by side and puts them in order. If that run fails, the list falls back to the order of the ratings, and the email still goes out.
 
 The email stays short on purpose:
 
 - One sentence about each person on the list
 - Their email address and link
+- How many more people were a clear yes but did not fit on the list
 - How many people were not shortlisted
 
 If the agent could not review someone, their name is in the email with the reason. For example, their resume may be a scan with no text in it.
