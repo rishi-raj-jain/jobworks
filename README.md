@@ -43,7 +43,7 @@ The agent never contacts or rejects an applicant. A person makes every decision.
 
 - Node.js 20 or later
 - A [Trigger.dev](https://cloud.trigger.dev) account and project (the [quick start](https://trigger.dev/docs/quick-start) walks through creating one)
-- A [Typeform](https://www.typeform.com) account. Webhooks worked on my free account, but that plan only allows a few responses each month.
+- A [Typeform](https://www.typeform.com) account. Webhooks work on the free plan, but my form closed after 10 responses. See [Typeform's response limits](https://help.typeform.com/hc/en-us/articles/360040197372-Response-limits).
 - A [Resend](https://resend.com) account with a verified domain
 - An OpenAI-compatible model endpoint (I used the [Neon AI Gateway](https://neon.com/docs/ai-gateway/overview) with `claude-haiku-5-5`)
 
@@ -194,7 +194,9 @@ If the agent could not review someone, their name is in the email with the reaso
 
 ## Now try it
 
-Open your form and send in an application. You can copy the text from the made-up resumes in `samples`. The webhook starts a review, which took less than a minute in my tests. You can watch it on the **Runs** page.
+Open your form and send in an application. You can copy the text from the made-up resumes in `samples`. The webhook starts a review, and you can watch it on the **Runs** page. When I sent one through the live form, the webhook arrived within a second and the review finished 46 seconds later.
+
+If the form says "This typeform is now closed", your account has probably reached its monthly response limit. Test submissions count towards it. The agent can still read the applications it already has.
 
 You do not have to wait for the morning to get the email. This screens the last 24 hours:
 
