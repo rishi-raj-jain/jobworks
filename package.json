@@ -1,0 +1,33 @@
+{
+  "license": "ISC",
+  "type": "module",
+  "private": true,
+  "name": "jobworks",
+  "description": "An agent that wakes up every day, reviews each new Typeform job application in its own child run, and emails the hiring manager a ranked shortlist.",
+  "scripts": {
+    "dev": "trigger dev",
+    "deploy": "trigger deploy",
+    "create-form": "tsx --env-file=.env scripts/create-form.ts",
+    "typecheck": "tsc",
+    "test": "tsx --test src/lib/*.test.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "^2.0.96",
+    "@trigger.dev/sdk": "^4.9.7",
+    "ai": "^6.0.347",
+    "resend": "^6.45.0",
+    "unpdf": "^3.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@trigger.dev/build": "^4.9.7",
+    "@types/node": "^26.6.12",
+    "prettier": "^3.10.3",
+    "prettier-plugin-organize-imports": "^4.3.0",
+    "trigger.dev": "^4.9.7",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}
