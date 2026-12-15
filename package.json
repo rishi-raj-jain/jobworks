@@ -3,11 +3,12 @@
   "type": "module",
   "private": true,
   "name": "jobworks",
-  "description": "An agent that wakes up every day, reviews each new Typeform job application in its own child run, and emails the hiring manager a ranked shortlist.",
+  "description": "An AI agent that uses Typeform webhooks to review each job application as it comes in, and emails the hiring manager a shortlist every morning.",
   "scripts": {
     "dev": "trigger dev",
     "deploy": "trigger deploy",
     "create-form": "tsx --env-file=.env scripts/create-form.ts",
+    "connect-webhook": "tsx --env-file=.env --env-file-if-exists=.env.local scripts/connect-webhook.ts",
     "typecheck": "tsc",
     "test": "tsx --test src/lib/*.test.ts",
     "format": "prettier --write .",

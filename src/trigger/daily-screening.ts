@@ -1,13 +1,13 @@
 import { logger, metadata, queue, schedules, schemaTask } from '@trigger.dev/sdk'
 import { Resend } from 'resend'
 import { z } from 'zod'
-import { findJob, jobs, refs } from '../jobs'
+import { jobs, refs } from '../jobs'
+import { answerTo, nameOf, reviewFor } from '../lib/applications'
 import { requireEnv } from '../lib/env'
-import { answersForReview } from '../lib/scoring'
 import { shortlistEmail } from '../lib/shortlist-email'
-import { listApplications, responsesUrl, type Application } from '../lib/typeform'
+import { listApplications, responsesUrl } from '../lib/typeform'
 import { rankFinalists } from './rank-finalists'
-import { reviewApplication, type Review } from './review-application'
+import { reviewApplication, reviewOptions, type Review } from './review-application'
 
 const HOUR = 60 * 60 * 1000
 
@@ -27,12 +27,6 @@ const MAX_FINALISTS = 12
 /** One screening at a time, so a manual run and the daily run do not compete. */
 const screeningQueue = queue({ name: 'screening', concurrencyLimit: 1 })
 
-function answerTo(application: Application, match: { ref?: string; type?: string }) {
-  return application.answers.find((answer) => answer.ref === match.ref || answer.type === match.type)?.answer.trim() || undefined
-}
-
-const nameOf = (application: Application) => answerTo(application, { ref: refs.name }) ?? 'Name not given'
-
 async function screen(from: Date, to: Date, runId: string) {
   const formId = requireEnv('TYPEFORM_FORM_ID')
   metadata.set('step', 'Looking for new applications')
@@ -44,27 +38,14 @@ async function screen(from: Date, to: Date, runId: string) {
     return { applications: 0, emailId: null, jobs: [] }
   }
 
-  const matched = applications.map((application) => ({ application, job: findJob(answerTo(application, { ref: refs.role })) }))
-  const readByHand = matched.filter((item) => !item.job).map(({ application }) => ({ name: nameOf(application), reason: 'The role they picked is not in the job list.' }))
-  const reviewable = matched.flatMap(({ application, job }) => (job ? [{ application, job }] : []))
+  const matched = applications.map((application) => ({ application, review: reviewFor(application) }))
+  const readByHand = matched.filter((item) => !item.review).map(({ application }) => ({ name: nameOf(application), reason: 'The role they picked is not in the job list.' }))
+  const reviewable = matched.flatMap(({ application, review }) => (review ? [{ application, review }] : []))
 
-  // One child run per application. This run is paused while it waits. The keys
-  // mean that a retry picks up the finished reviews and does not pay for them again.
-  metadata.set('step', 'Reviewing applications')
-  const reviews = reviewable.length
-    ? await reviewApplication.batchTriggerAndWait(
-        reviewable.map(({ application, job }) => ({
-          payload: {
-            applicationId: application.id,
-            jobId: job.id,
-            name: answerTo(application, { ref: refs.name }),
-            answers: answersForReview(application.answers, [refs.name, refs.role]),
-            resumeUrl: answerTo(application, { ref: refs.resume })?.split(', ')[0],
-          },
-          options: { tags: [`application_${application.id}`, `job_${job.id}`], idempotencyKey: `review-${application.id}` },
-        })),
-      )
-    : { runs: [] }
+  // Most reviews already ran when the webhook arrived. They have the same key, so
+  // this picks up their results. Anything that was missed or failed is reviewed now.
+  metadata.set('step', 'Collecting the reviews')
+  const reviews = reviewable.length ? await reviewApplication.batchTriggerAndWait(await Promise.all(reviewable.map(async ({ review }) => ({ payload: review, options: await reviewOptions(review) })))) : { runs: [] }
 
   const byId = new Map(applications.map((application) => [application.id, application]))
   const finished: Review[] = []
@@ -109,7 +90,7 @@ async function screen(from: Date, to: Date, runId: string) {
   }
 
   metadata.set('step', 'Sending the shortlist')
-  const shortlists = jobs.map((job) => ({ job, shortlist: finalists.get(job.id)!.slice(0, MAX_SHORTLIST), applications: reviewable.filter((item) => item.job.id === job.id).length }))
+  const shortlists = jobs.map((job) => ({ job, shortlist: finalists.get(job.id)!.slice(0, MAX_SHORTLIST), applications: reviewable.filter((item) => item.review.jobId === job.id).length }))
   const email = shortlistEmail({
     jobs: shortlists.map(({ job, shortlist, applications: total }) => ({
       title: job.title,
@@ -152,7 +133,7 @@ async function screen(from: Date, to: Date, runId: string) {
   }
 }
 
-/** Wakes up every morning and screens what came in since the last run. */
+/** Wakes up every morning, collects the reviews since the last run, and emails the shortlist. */
 export const dailyScreening = schedules.task({
   id: 'daily-screening',
   // Production only, so you do not get a second email while `trigger dev` is running.

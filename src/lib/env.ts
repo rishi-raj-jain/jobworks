@@ -2,6 +2,8 @@
 const HINTS = {
   TYPEFORM_TOKEN: 'a Typeform personal access token with the forms:read and responses:read scopes',
   TYPEFORM_FORM_ID: 'the ID of your application form, which is the last part of its URL',
+  TYPEFORM_WEBHOOK_URL: 'the webhook URL of the typeform endpoint, from the Webhooks page of the Trigger.dev dashboard',
+  TYPEFORM_WEBHOOK_SECRET: 'the signing secret of that endpoint: npx trigger.dev webhooks generate-secret typeform --env prod --to-env TYPEFORM_WEBHOOK_SECRET',
   NEON_AI_GATEWAY_BASE_URL: 'the OpenAI-compatible base URL of your Neon AI Gateway, without /v1',
   NEON_AI_GATEWAY_TOKEN: 'an API token for your Neon AI Gateway',
   RESEND_API_KEY: 'a Resend API key that can send email',

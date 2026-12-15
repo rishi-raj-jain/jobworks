@@ -1,4 +1,5 @@
-import { AbortTaskRunError, logger, metadata, queue, task } from '@trigger.dev/sdk'
+import { AbortTaskRunError, idempotencyKeys, logger, metadata, queue, task } from '@trigger.dev/sdk'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { jobs } from '../jobs'
 import { askForObject } from '../lib/model'
@@ -141,3 +142,17 @@ export const reviewApplication = task({
     }
   },
 })
+
+/**
+ * The webhook and the daily run both use these options, so each application is
+ * reviewed once. Changing the job file changes the key, and people are reviewed again.
+ * Trigger.dev clears the key when a run fails, so the daily run tries it again.
+ */
+export async function reviewOptions(review: ReviewInput) {
+  const job = jobs.find((item) => item.id === review.jobId)
+  const version = createHash('sha256').update(JSON.stringify(job)).digest('hex').slice(0, 12)
+  return {
+    tags: [`application_${review.applicationId}`, `job_${review.jobId}`],
+    idempotencyKey: await idempotencyKeys.create(['review', review.applicationId, version], { scope: 'global' }),
+  }
+}

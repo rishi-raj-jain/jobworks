@@ -51,6 +51,29 @@ export function answerText(answer: Answer): string {
   return [...(choice.labels ?? []), choice.label, choice.other, choice.transcript, choice.text].filter(Boolean).join(', ')
 }
 
+/** Answers only carry question IDs, so add the question text to each one. */
+function toApplication(item: ResponseItem, questions: Map<string, Field>): Application {
+  return {
+    id: item.token,
+    submittedAt: item.submitted_at,
+    answers: (item.answers ?? []).map((answer) => {
+      const question = questions.get(answer.field.id)
+      return { ref: question?.ref ?? answer.field.ref ?? answer.field.id, type: answer.field.type, question: question?.title ?? 'Deleted question', answer: answerText(answer) }
+    }),
+  }
+}
+
+/** The parts of Typeform's `form_response` webhook that the agent uses. */
+export type FormResponseEvent = { event_type: string; form_response: ResponseItem & { form_id: string; definition: { fields: Field[] } } }
+
+/**
+ * The application in a webhook. The event includes the form's questions, so there
+ * is nothing to look up. The ID is the same one that the Responses API uses.
+ */
+export function applicationFromWebhook({ form_response: response }: FormResponseEvent): Application {
+  return toApplication(response, new Map(flatten(response.definition.fields).map((field) => [field.id, field])))
+}
+
 /** The form's title and questions. Responses only carry question IDs. */
 export async function getForm(formId: string) {
   const form = await typeform<{ title: string; fields: Field[] }>(`/forms/${formId}`)
@@ -82,14 +105,7 @@ export async function listApplications(formId: string, from: Date, to: Date, pag
       return submittedAt >= from && submittedAt < to
     })
     .sort((a, b) => a.submitted_at.localeCompare(b.submitted_at))
-    .map((item) => ({
-      id: item.token,
-      submittedAt: item.submitted_at,
-      answers: (item.answers ?? []).map((answer) => {
-        const question = questions.get(answer.field.id)
-        return { ref: question?.ref ?? answer.field.ref ?? answer.field.id, type: answer.field.type, question: question?.title ?? 'Deleted question', answer: answerText(answer) }
-      }),
-    }))
+    .map((item) => toApplication(item, questions))
 }
 
 /** Where to read every response in Typeform. */

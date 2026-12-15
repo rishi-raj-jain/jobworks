@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { answerText, listApplications } from './typeform'
+import { reviewFor } from './applications'
+import { answerText, applicationFromWebhook, listApplications } from './typeform'
 
 const realFetch = globalThis.fetch
 afterEach(() => {
@@ -37,4 +38,29 @@ test('reads every page, keeps only the time window, and sorts oldest first', asy
     ['b', 'c', 'd'],
   )
   assert.deepEqual(found[0]!.answers, [{ ref: 'name', type: 'short_text', question: 'Name', answer: 'b' }])
+})
+
+test('a webhook gives the same application as the Responses API', () => {
+  const application = applicationFromWebhook({
+    event_type: 'form_response',
+    form_response: {
+      form_id: 'f',
+      token: 'abc',
+      submitted_at: '2026-01-01T00:00:00Z',
+      definition: {
+        fields: [
+          { id: '1', ref: 'full_name', title: 'Name', type: 'short_text' },
+          { id: '2', ref: 'role', title: 'Role', type: 'multiple_choice' },
+          { id: '3', ref: 'tools', title: 'Tools', type: 'long_text' },
+        ],
+      },
+      answers: [
+        { type: 'text', text: 'Ada', field: { id: '1', type: 'short_text', ref: 'full_name' } },
+        { type: 'choice', choice: { id: 'x', label: 'Data Analyst', ref: 'data-analyst' }, field: { id: '2', type: 'multiple_choice', ref: 'role' } },
+        { type: 'text', text: 'SQL', field: { id: '3', type: 'long_text', ref: 'tools' } },
+      ],
+    },
+  })
+  assert.equal(application.id, 'abc')
+  assert.deepEqual(reviewFor(application), { applicationId: 'abc', jobId: 'data-analyst', name: 'Ada', answers: [{ ref: 'tools', type: 'long_text', question: 'Tools', answer: 'SQL' }], resumeUrl: undefined })
 })
