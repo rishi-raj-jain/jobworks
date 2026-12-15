@@ -8,6 +8,8 @@ So I built an agent that does the first read. It wakes up every day and starts o
 
 The people in this picture are made up.
 
+**[Watch the demo video](docs/jobworks-demo.mp4)** (about a minute and a half, with captions and no sound).
+
 Here's the core loop, simplified:
 
 ```ts
@@ -117,6 +119,10 @@ const reviews = await reviewApplication.batchTriggerAndWait(
 ```
 
 The [idempotency key](https://trigger.dev/docs/idempotency) helps when the parent has to retry. Finished reviews are reused, so you do not pay for them again. One failed review does not stop the others.
+
+In the dashboard, the reviews appear under `batchTriggerAndWait()` in the parent run. Each one shows its three model calls:
+
+<img src="docs/images/trigger-run-trace.png" alt="Trigger.dev run trace for screen-now, with review-application child runs nested under batchTriggerAndWait and three model calls in each" width="800" />
 
 Before the model reads anything, the task takes out the applicant's name, email address, phone number and links. This is a best effort, because a resume can still hint at who someone is.
 
